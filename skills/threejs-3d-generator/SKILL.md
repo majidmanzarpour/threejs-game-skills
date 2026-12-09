@@ -66,13 +66,13 @@ Load `references/atlas-api-notes.md` for the full provider contract. Use Tripo f
 
 ### Tripo commands
 
-Text to 3D — `v3.1-20260211` (H3.1 flagship) or `P2-20260801` (P2.0 native-quad game assets):
+Text to 3D — `v3.5-20261108` *(default — H3.5 flagship, triangles-only, up to 2M standard / 5M detailed faces)*, `P2-20260801` *(P2.0 native-quad game assets)*, or `v3.1-20260211` *(H3.1, when HD quad topology is needed)*:
 
 ```bash
 python3 <this-skill-dir>/scripts/threejs_3d_asset.py text \
   --prompt "game-ready sci-fi hover bike, sleek armored panels, strong readable silhouette, layered hard-surface detail, PBR materials, clean topology, centered pivot, front facing, no text" \
-  --model v3.1-20260211 --texture-quality detailed --geometry-quality detailed \
-  --checkpoint artifacts/hover-bike-job.json \
+  --model v3.5-20261108 --face-limit 40000 --texture-quality detailed --geometry-quality detailed \
+  --delight --checkpoint artifacts/hover-bike-job.json \
   --wait --download --out-dir assets/models/hover-bike
 ```
 
@@ -80,8 +80,8 @@ Image to 3D from a generated concept:
 
 ```bash
 python3 <this-skill-dir>/scripts/threejs_3d_asset.py image \
-  --image assets/concepts/hover-bike-front.png --model v3.1-20260211 \
-  --enable-image-autofix --texture-alignment original_image --texture-quality detailed \
+  --image assets/concepts/hover-bike-front.png --model v3.5-20261108 --face-limit 40000 \
+  --enable-image-autofix --texture-alignment original_image --texture-quality detailed --delight \
   --wait --download --out-dir assets/models/hover-bike
 ```
 
@@ -142,7 +142,7 @@ Hard-stop rules preventing the expensive failure modes (full measurements, prese
 
 ## Quality
 
-Improve the user's prompt with material, silhouette, camera readability, scale, and game-use constraints. Request GLB/PBR with face limits and texture quality matched to the performance budget; for mobile, favor `smart_low_poly`, `face_limit`, or a later low-poly postprocess. Use generated 3D as hero content and build the surrounding prop kit procedurally.
+Improve the user's prompt with material, silhouette, camera readability, scale, and game-use constraints. Request GLB/PBR with face limits and texture quality matched to the performance budget — H3.5 (`v3.5-20261108`) defaults to high-density triangle meshes (up to 2M standard / 5M detailed) and rejects `--quad` / `--smart-low-poly`, so set `--face-limit` (20k+ on H3.5) and/or run `postprocess --type decimate` for runtime assets, or switch to `P2-20260801` for native low-poly quads. Use generated 3D as hero content and build the surrounding prop kit procedurally.
 
 Inspect unpaused in-game motion after integration: clip transitions, deformation, root motion, foot sliding, and attack/contact timing. Use the QA motion pass for animated work; a successful download or skeleton check is not proof of good animation.
 

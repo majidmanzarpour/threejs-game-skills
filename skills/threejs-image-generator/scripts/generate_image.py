@@ -2,16 +2,18 @@
 # /// script
 # requires-python = ">=3.10"
 # dependencies = [
-#     "google-genai>=1.0.0",
+#     "google-genai>=3.8.0",
 #     "pillow>=10.0.0",
 # ]
 # ///
 """
-Generate and edit 2D game images using Google's Gemini Image API (GA models).
+Generate and edit 2D game images & PBR maps using Google's Gemini Image API (Nano Banana 3 default).
 
 Usage:
     uv run generate_image.py --prompt "your image description" --filename "output.png" \
-        [--model gemini-3-pro-image] [--aspect-ratio 16:9] [--resolution 512px|1K|2K|4K] \
+        [--model gemini-nano-banana-3] [--aspect-ratio 16:9] [--resolution 512px|1K|2K|4K|8K|WxH] \
+        [--transparent | --background auto|transparent|opaque] \
+        [--thinking-level minimal|low|medium|high|xhigh] [--task upscale|svg_layering] \
         [--input-image ref.png ...] [--api-key KEY]
     uv run generate_image.py probe [--validate] [--model MODEL] [--api-key KEY]
 """
@@ -23,12 +25,15 @@ import base64
 from io import BytesIO
 import os
 from pathlib import Path
+import re
 import sys
 from typing import Any
 
 
-DEFAULT_MODEL = "gemini-3-pro-image"
+DEFAULT_MODEL = "gemini-nano-banana-3"
 RECOMMENDED_MODELS = (
+    "gemini-nano-banana-3",
+    "gemini-nano-banana-2.1",
     "gemini-3-pro-image",
     "gemini-3.1-flash-image",
     "gemini-3.1-flash-lite-image",
@@ -38,7 +43,11 @@ DEPRECATED_MODELS = {
     "gemini-3-pro-image-preview": "gemini-3-pro-image",
     "gemini-3.1-flash-image-preview": "gemini-3.1-flash-image",
 }
-SUPPORTED_RESOLUTIONS = ("512px", "1K", "2K", "4K")
+SUPPORTED_RESOLUTIONS = ("512px", "1K", "2K", "4K", "8K")
+SUPPORTED_BACKGROUNDS = ("auto", "transparent", "opaque")
+SUPPORTED_TASKS = ("upscale", "svg_layering")
+SUPPORTED_THINKING_LEVELS = ("minimal", "low", "medium", "high", "xhigh")
+CUSTOM_SIZE_RE = re.compile(r"^\d+x\d+$", re.IGNORECASE)
 SUPPORTED_ASPECT_RATIOS = (
     "1:1", "3:2", "2:3", "4:3", "3:4", "4:5", "5:4", "16:9", "9:16", "21:9",
     "1:4", "4:1", "1:8", "8:1",
@@ -69,6 +78,8 @@ def validate_model_name(model: str) -> str:
 
 def detect_resolution_from_size(width: int, height: int) -> str:
     max_dim = max(width, height)
+    if max_dim >= 6000:
+        return "8K"
     if max_dim >= 3000:
         return "4K"
     if max_dim >= 1500:
@@ -76,10 +87,33 @@ def detect_resolution_from_size(width: int, height: int) -> str:
     return "1K"
 
 
-def build_image_config_kwargs(resolution: str, aspect_ratio: str | None = None) -> dict[str, str]:
-    kwargs: dict[str, str] = {"image_size": resolution}
-    if aspect_ratio:
+def validate_resolution(value: str) -> str:
+    if value in SUPPORTED_RESOLUTIONS:
+        return value
+    if CUSTOM_SIZE_RE.match(value):
+        return value.lower()
+    raise ImageGeneratorError(
+        f"Unsupported resolution {value!r}. Use one of {', '.join(SUPPORTED_RESOLUTIONS)} "
+        "or custom pixel dimensions like '1024x1024'."
+    )
+
+
+def build_image_config_kwargs(
+    resolution: str,
+    aspect_ratio: str | None = None,
+    background: str | None = None,
+    task: str | None = None,
+    *,
+    include_vertex_fields: bool = False,
+) -> dict[str, Any]:
+    size_val = "512" if resolution == "512px" else resolution
+    kwargs: dict[str, Any] = {"image_size": size_val}
+    if aspect_ratio and not CUSTOM_SIZE_RE.match(resolution):
         kwargs["aspect_ratio"] = aspect_ratio
+    if include_vertex_fields and background:
+        kwargs["background"] = background.upper()
+    if include_vertex_fields and task:
+        kwargs["task"] = task.upper()
     return kwargs
 
 
@@ -143,17 +177,40 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--resolution", "-r",
-        choices=list(SUPPORTED_RESOLUTIONS),
         default=None,
-        help="Output resolution: 512px (Flash draft), 1K, 2K (default for generation), or 4K; "
-             "when editing, defaults to match the first input image size.",
+        help="Output resolution: 512px, 1K, 2K (default for generation), 4K, 8K (Nano Banana 3), "
+             "or custom WxH pixel dimensions (e.g. 1024x1024; mutually exclusive with --aspect-ratio). "
+             "When editing, defaults to match the first input image size.",
     )
     parser.add_argument(
         "--aspect-ratio", "-a",
         choices=list(SUPPORTED_ASPECT_RATIOS),
         default=None,
-        help="Output aspect ratio (e.g. 1:1 textures/icons, 16:9 skies/menus, 3:4 character sheets; "
-             "1:4/4:1/1:8/8:1 require gemini-3.1-flash-image).",
+        help="Output aspect ratio (e.g. 1:1 textures/icons, 16:9/21:9 skies/menus, 3:4 character sheets, "
+             "1:4/4:1/1:8/8:1 trim sheets; Nano Banana 3 & 3.1 Flash support extended ratios).",
+    )
+    parser.add_argument(
+        "--background", "-b",
+        choices=list(SUPPORTED_BACKGROUNDS),
+        default=None,
+        help="Native background transparency mode (Nano Banana 3): auto, transparent (RGBA PNG), or opaque.",
+    )
+    parser.add_argument(
+        "--transparent",
+        action="store_true",
+        help="Shorthand for --background transparent (native RGBA PNG alpha via Nano Banana 3).",
+    )
+    parser.add_argument(
+        "--thinking-level", "-t",
+        choices=list(SUPPORTED_THINKING_LEVELS),
+        default=None,
+        help="Optional reasoning level for spatial/geometric precision (e.g. 'high' for PBR normal/roughness/AO maps).",
+    )
+    parser.add_argument(
+        "--task",
+        choices=list(SUPPORTED_TASKS),
+        default=None,
+        help="Optional explicit Nano Banana 3 image task: upscale or svg_layering.",
     )
     parser.add_argument("--api-key", "-k", help="Gemini API key (overrides GEMINI_API_KEY env var).")
     return parser
@@ -199,15 +256,26 @@ def save_image_bytes(image_bytes: bytes, output_path: Path) -> None:
 
 def run_generate(args: argparse.Namespace) -> int:
     model = validate_model_name(args.model)
-    if args.aspect_ratio in EXTENDED_ASPECT_RATIOS and "flash" not in model and "nano-banana-2" not in model:
+    background = "transparent" if args.transparent else args.background
+    output_path = Path(args.filename)
+    if background == "transparent" and output_path.suffix.lower() in {".jpg", ".jpeg"}:
+        raise ImageGeneratorError(
+            "Transparent backgrounds require PNG output (.png). JPEG does not preserve alpha."
+        )
+    if (
+        args.aspect_ratio in EXTENDED_ASPECT_RATIOS
+        and "flash" not in model
+        and "nano-banana-2" not in model
+        and "nano-banana-3" not in model
+    ):
         print(
             f"Warning: extreme aspect ratio {args.aspect_ratio!r} is best supported by "
-            "gemini-3.1-flash-image; proceeding with requested model.",
+            "gemini-nano-banana-3 or gemini-3.1-flash-image; proceeding with requested model.",
             file=sys.stderr,
         )
     if args.resolution == "512px" and "pro" in model:
         print(
-            "Warning: 512px resolution is intended for Flash models (e.g. gemini-3.1-flash-image); "
+            "Warning: 512px resolution is intended for Flash/Nano Banana models; "
             "pro models may require >= 1K.",
             file=sys.stderr,
         )
@@ -223,10 +291,9 @@ def run_generate(args: argparse.Namespace) -> int:
     from PIL import Image as PILImage
 
     client = genai.Client(api_key=api_key)
-    output_path = Path(args.filename)
 
     input_images: list[Any] = []
-    output_resolution = args.resolution
+    output_resolution = validate_resolution(args.resolution) if args.resolution else None
     for img_path in args.input_images or []:
         try:
             loaded = PILImage.open(img_path)
@@ -242,20 +309,68 @@ def run_generate(args: argparse.Namespace) -> int:
     if output_resolution is None:
         output_resolution = "2K"
 
-    contents: Any = [*input_images, args.prompt] if input_images else args.prompt
-    action = "Editing/referencing image" if input_images else "Generating image"
-    ratio_note = f", aspect_ratio={args.aspect_ratio}" if args.aspect_ratio else ""
-    print(f"{action} with model={model}, resolution={output_resolution}{ratio_note}...")
+    if args.aspect_ratio and CUSTOM_SIZE_RE.match(output_resolution):
+        print(
+            f"Note: ignoring --aspect-ratio {args.aspect_ratio!r} because custom pixel size "
+            f"{output_resolution!r} was supplied.",
+            file=sys.stderr,
+        )
 
-    image_cfg = types.ImageConfig(**build_image_config_kwargs(output_resolution, args.aspect_ratio))
-    response = client.models.generate_content(
-        model=model,
-        contents=contents,
-        config=types.GenerateContentConfig(
-            response_modalities=["TEXT", "IMAGE"],
-            image_config=image_cfg,
-        ),
-    )
+    prompt_text = args.prompt
+    if background == "transparent" and "transparent" not in prompt_text.lower():
+        prompt_text = f"{prompt_text} Output on a completely transparent RGBA background with crisp clean alpha cutout edges."
+
+    contents: Any = [*input_images, prompt_text] if input_images else prompt_text
+    action = "Editing/referencing image" if input_images else "Generating image"
+    extras = []
+    if args.aspect_ratio and not CUSTOM_SIZE_RE.match(output_resolution):
+        extras.append(f"aspect_ratio={args.aspect_ratio}")
+    if background:
+        extras.append(f"background={background}")
+    if args.thinking_level:
+        extras.append(f"thinking={args.thinking_level}")
+    if args.task:
+        extras.append(f"task={args.task}")
+    extra_note = f", {', '.join(extras)}" if extras else ""
+    print(f"{action} with model={model}, resolution={output_resolution}{extra_note}...")
+
+    def _call_with_cfg(use_vertex_fields: bool) -> Any:
+        image_cfg = types.ImageConfig(
+            **build_image_config_kwargs(
+                output_resolution,
+                args.aspect_ratio,
+                background,
+                args.task,
+                include_vertex_fields=use_vertex_fields,
+            )
+        )
+        gen_cfg_kwargs: dict[str, Any] = {
+            "response_modalities": ["TEXT", "IMAGE"],
+            "image_config": image_cfg,
+        }
+        if args.thinking_level:
+            gen_cfg_kwargs["thinking_config"] = types.ThinkingConfig(
+                thinking_level=args.thinking_level.upper()
+            )
+        return client.models.generate_content(
+            model=model,
+            contents=contents,
+            config=types.GenerateContentConfig(**gen_cfg_kwargs),
+        )
+
+    want_extra = bool(background or task_val) if (task_val := args.task) is not None else bool(background)
+    try:
+        response = _call_with_cfg(use_vertex_fields=want_extra)
+    except Exception as exc:
+        if want_extra and "Unknown name" in str(exc) and "image_config" in str(exc):
+            print(
+                "Note: Gemini Developer API v1beta does not accept image_config.background/task; "
+                "retrying with prompt-guided Nano Banana 3 output.",
+                file=sys.stderr,
+            )
+            response = _call_with_cfg(use_vertex_fields=False)
+        else:
+            raise
 
     texts, images = extract_response_parts(response)
     for text in texts:

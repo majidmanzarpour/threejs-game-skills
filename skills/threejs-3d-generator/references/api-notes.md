@@ -34,10 +34,10 @@ Instead of v2's universal `POST /task` + `type`, v3 routes each capability to a 
 
 | Capability | v3 Endpoint | Notes |
 | --- | --- | --- |
-| Text to 3D | `POST /v3/generation/text-to-model` | `prompt`, `model` (`v3.1-20260211` H-series or `P2-20260801` P-series quads), `texture_quality` (`fast`/`standard`/`detailed`/`extreme`), `geometry_quality`, `pbr`, `face_limit`. |
-| Image to 3D | `POST /v3/generation/image-to-model` | `input` (`file_token` from `/v3/files` or URL), `model`, `enable_image_autofix`, `texture_alignment` (`original_image`/`geometry`), `orientation` (`default`/`align_image`). |
-| Multiview to 3D | `POST /v3/generation/multiview-to-model` | Directional reference inputs for higher silhouette accuracy. |
-| Retexture | `POST /v3/models/texture` | `input`, `model` (default `v3.5-20260815`), `texture_prompt` (`text`/`image`/`images`), `texture_quality`, `delight` (default `true` on v3.5). |
+| Text to 3D | `POST /v3/generation/text-to-model` | `prompt`, `model` (default `v3.5-20261108` H3.5 triangles-only, `v3.1-20260211` H3.1, or `P2-20260801` P2 native quads), `texture_quality` (`fast`/`standard`/`detailed`/`extreme`), `geometry_quality`, `pbr`, `delight`, `face_limit` (`20k–2M` std / `20k–5M` detailed on H3.5). |
+| Image to 3D | `POST /v3/generation/image-to-model` | `input` (`file_token` from `/v3/files` or URL), `model`, `enable_image_autofix`, `texture_alignment` (`original_image`/`geometry`), `orientation` (`default`/`align_image`), `delight`. |
+| Multiview to 3D | `POST /v3/generation/multiview-to-model` | Directional reference inputs for higher silhouette accuracy (supports H3.5 `v3.5-20261108`). |
+| Retexture | `POST /v3/models/texture` | `input`, `model` (default `v3.5-20260815` — distinct texture model from H3.5 `v3.5-20261108` geometry), `texture_prompt` (`text`/`image`/`images`), `texture_quality`, `delight` (default `true` on `v3.5-20260815`). |
 | Format conversion | `POST /v3/models/convert` | `input`, `format` (`GLB`, `GLTF`, `FBX`, `OBJ`, `STL`, `USDZ`, `3MF`), `face_limit`, `quad`, `texture_size`, `texture_format` (`PNG`/`JPG`), `bake`, `flatten_bottom`, `pivot_to_center_bottom`, `scale_factor`, `export_orientation` (`+x`/`-x`/`+y`/`-y`), `texture_packaging` (`embedded`/`zip` for FBX). |
 | Smart low-poly / decimate | `POST /v3/mesh/decimate` | `input`, `model` (`v2.0` or `v3.0`), `face_limit` (`500–20000` tris / `500–10000` quads), `quad`, `smart_uv` (`v3.0`). |
 | Pre-rig check | `POST /v3/animations/rig-check` | Free check; `input` only → returns `riggable` (bool) and `rig_type`. |
@@ -112,8 +112,8 @@ There is no `preset:attack`; the biped attack presets are `preset:slash` and `pr
 
 ## Game Defaults
 
-- **Hero organic/AAA props:** `v3.1-20260211` (H3.1 flagship) with `texture_quality=detailed`, GLB/PBR.
+- **Hero organic/AAA props:** `v3.5-20261108` *(default — Tripo H3.5 flagship)* with `texture_quality=detailed`, `--delight`, GLB/PBR. Triangles only (`quad` and `smart_low_poly` fail fast on H3.5); `face_limit` ranges `20,000–2,000,000` (`standard`) or `20,000–5,000,000` (`detailed`), so pass `--face-limit` and/or decimate via `/v3/mesh/decimate` for browser frame budgets. Use `v3.1-20260211` (H3.1) only if you need HD quad generation directly.
 - **Clean game topology / native quads:** `P2-20260801` (Tripo P2.0) or `P1-20260311`, with `face_limit` matched to desktop/mobile budgets.
 - **Background props:** `texture_quality=standard` (or `fast` for quick drafts), plus `/v3/mesh/decimate` (`face_limit`) or `/v3/models/convert` (`pivot_to_center_bottom`, `texture_size`).
-- **Retexturing:** `/v3/models/texture` defaults to `v3.5-20260815` (`delight: true` by default for clean PBR albedo).
+- **Retexturing:** `/v3/models/texture` defaults to `v3.5-20260815` (separate from H3.5 geometry `v3.5-20261108`; `delight: true` by default for clean PBR albedo).
 - **Rigging:** CLI auto-routes `biped`/`others` → `v3.0-20260909` and creatures → `v2.5-20260210`; override with `--rig-model-version v1.0-20240301` when targeting legacy FBX bipeds.

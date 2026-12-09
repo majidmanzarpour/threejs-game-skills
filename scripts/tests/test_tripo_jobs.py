@@ -239,6 +239,29 @@ class TripoJobTests(unittest.TestCase):
         self.assertEqual(self.provider.posts[3]["model"], "v2.0")
         self.assertTrue(self.provider.posts[3]["smart_uv"])
 
+    def test_h35_default_delight_and_topology_guards(self):
+        self.assertEqual(tripo.DEFAULT_MODEL_VERSION, "v3.5-20261108")
+        self.assertEqual(tripo.DEFAULT_TEXTURE_MODEL_VERSION, "v3.5-20260815")
+
+        self.run_job("text", "--prompt", "dragon bust", "--delight", "--face-limit", "40000")
+        self.run_job("text", "--prompt", "lantern", "--no-delight")
+        self.run_job("text", "--prompt", "crate", "--model", "P2-20260801", "--quad")
+        self.assertEqual(self.provider.posts[0]["model"], "v3.5-20261108")
+        self.assertTrue(self.provider.posts[0]["delight"])
+        self.assertEqual(self.provider.posts[0]["face_limit"], 40000)
+        self.assertFalse(self.provider.posts[1]["delight"])
+        self.assertEqual(self.provider.posts[2]["model"], "P2-20260801")
+        self.assertTrue(self.provider.posts[2]["quad"])
+
+        prior_posts = len(self.provider.posts)
+        with self.assertRaisesRegex(tripo.TripoError, "does not support --quad"):
+            self.run_job("text", "--prompt", "shield", "--quad")
+        with self.assertRaisesRegex(tripo.TripoError, "does not support --smart-low-poly"):
+            self.run_job("text", "--prompt", "shield", "--smart-low-poly")
+        with self.assertRaisesRegex(tripo.TripoError, "--no-texture"):
+            self.run_job("text", "--prompt", "shield", "--delight", "--no-texture")
+        self.assertEqual(len(self.provider.posts), prior_posts)
+
     def test_removed_stylize_model_fails_fast_without_network(self):
         with self.assertRaisesRegex(tripo.TripoError, "removed in Tripo API v3"):
             self.run_job("postprocess", "--type", "stylize_model", "--input", "task-1", "--style", "voxel")
@@ -439,7 +462,7 @@ class TripoJobTests(unittest.TestCase):
             "/animations/rig",
             "/animations/retarget",
         ])
-        self.assertEqual(self.provider.posts[0]["model"], "v3.1-20260211")
+        self.assertEqual(self.provider.posts[0]["model"], "v3.5-20261108")
         self.assertEqual(self.provider.posts[2]["model"], "v3.0-20260909")
         retarget = self.provider.posts[3]
         self.assertEqual(retarget["input"], "task-3")

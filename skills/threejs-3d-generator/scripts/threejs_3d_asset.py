@@ -32,7 +32,7 @@ DOWNLOAD_KEY_MAP: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 DOWNLOAD_KEYS = tuple(key for key, _ in DOWNLOAD_KEY_MAP)
 
-DEFAULT_MODEL_VERSION = "v3.1-20260211"
+DEFAULT_MODEL_VERSION = "v3.5-20261108"
 DEFAULT_TEXTURE_MODEL_VERSION = "v3.5-20260815"
 DEFAULT_DECIMATE_MODEL_VERSION = "v2.0"
 RIG_BIPED_MODEL_VERSION = "v3.0-20260909"
@@ -246,7 +246,7 @@ def json_request(api_key: str, method: str, path: str, payload: dict[str, Any] |
 
 CHECKPOINT_ARGS = set("""
 command prompt image negative_prompt model_version model_seed image_seed texture_seed
-texture_quality geometry_quality face_limit no_texture no_pbr smart_low_poly quad auto_size
+texture_quality geometry_quality face_limit no_texture no_pbr delight smart_low_poly quad auto_size
 compress generate_parts no_export_uv enable_image_autofix texture_alignment orientation
 type original_task_id texture_prompt no_delight out_format rig_type spec animation animations
 animate_in_place no_bake_animation no_export_with_geometry format texture_size texture_format
@@ -770,10 +770,37 @@ def validate_rig_bones(bones: list[str], rig_type: str) -> list[str]:
     return problems
 
 
+def is_h35_model(model: str | None) -> bool:
+    return bool(model and model.startswith("v3.5"))
+
+
+def validate_common_model_args(args: argparse.Namespace) -> None:
+    model = getattr(args, "model_version", None)
+    if is_h35_model(model):
+        if args.quad:
+            raise TripoError(
+                f"{model} (Tripo H3.5) generates triangles only and does not support --quad. "
+                "Use --model P2-20260801 for native quads, --model v3.1-20260211 for H3.1 quads, "
+                "or run postprocess --type decimate/conversion with --quad.",
+                "invalid_input",
+            )
+        if args.smart_low_poly:
+            raise TripoError(
+                f"{model} (Tripo H3.5) does not support --smart-low-poly. "
+                "Use --model P2-20260801 or follow generation with postprocess --type decimate.",
+                "invalid_input",
+            )
+    if getattr(args, "delight", None) is not None and args.no_texture:
+        raise TripoError(
+            "--delight / --no-delight cannot be combined with --no-texture.",
+            "invalid_input",
+        )
+
+
 def add_common_model_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--model", "--model-version", dest="model_version", default=DEFAULT_MODEL_VERSION,
-        help=f"Tripo v3 model ID (default: {DEFAULT_MODEL_VERSION}; P-series quads: P2-20260801)",
+        help=f"Tripo v3 model ID (default: {DEFAULT_MODEL_VERSION} H3.5; H3.1: v3.1-20260211; P-series quads: P2-20260801)",
     )
     parser.add_argument("--negative-prompt")
     parser.add_argument("--model-seed", type=int)
@@ -784,6 +811,15 @@ def add_common_model_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--face-limit", type=int)
     parser.add_argument("--no-texture", action="store_true")
     parser.add_argument("--no-pbr", action="store_true")
+    delight_group = parser.add_mutually_exclusive_group()
+    delight_group.add_argument(
+        "--delight", dest="delight", action="store_true", default=None,
+        help="remove baked lighting from generated PBR textures",
+    )
+    delight_group.add_argument(
+        "--no-delight", dest="delight", action="store_false",
+        help="preserve reference lighting in generated textures",
+    )
     parser.add_argument("--smart-low-poly", action="store_true")
     parser.add_argument("--quad", action="store_true")
     parser.add_argument("--auto-size", action="store_true")
@@ -793,6 +829,7 @@ def add_common_model_args(parser: argparse.ArgumentParser) -> None:
 
 
 def apply_common_model_args(args: argparse.Namespace, payload: dict[str, Any]) -> None:
+    validate_common_model_args(args)
     mapping = {
         "negative_prompt": args.negative_prompt,
         "model_seed": args.model_seed,
@@ -801,6 +838,7 @@ def apply_common_model_args(args: argparse.Namespace, payload: dict[str, Any]) -
         "texture_quality": args.texture_quality,
         "geometry_quality": args.geometry_quality,
         "face_limit": args.face_limit,
+        "delight": getattr(args, "delight", None),
         "smart_low_poly": True if args.smart_low_poly else None,
         "quad": True if args.quad else None,
         "auto_size": True if args.auto_size else None,
@@ -846,6 +884,7 @@ def cmd_text(args: argparse.Namespace) -> None:
 
 def cmd_image(args: argparse.Namespace) -> None:
     api_key = api_key_from(args)
+    validate_common_model_args(args)
 
     def payload() -> dict[str, Any]:
         image = args.image
