@@ -32,7 +32,7 @@ eleven_audio = load_module("eleven_audio_helper", "skills/threejs-audio-generato
 
 class GeminiImageTests(unittest.TestCase):
     def test_default_model_is_ga_and_shutdown_previews_fail_fast(self):
-        self.assertEqual(gemini_img.DEFAULT_MODEL, "gemini-3-pro-image")
+        self.assertEqual(gemini_img.DEFAULT_MODEL, "gemini-nano-banana-3")
         for retired in ("gemini-3-pro-image-preview", "gemini-3.1-flash-image-preview"):
             with self.subTest(model=retired):
                 with self.assertRaisesRegex(gemini_img.ImageGeneratorError, "shut down"):
@@ -54,8 +54,50 @@ class GeminiImageTests(unittest.TestCase):
         self.assertEqual(args.input_images, ["ref1.png", "ref2.png"])
         self.assertEqual(
             gemini_img.build_image_config_kwargs(args.resolution, args.aspect_ratio),
-            {"image_size": "512px", "aspect_ratio": "16:9"},
+            {"image_size": "512", "aspect_ratio": "16:9"},
         )
+
+    def test_nano_banana_3_flags_resolutions_and_vertex_fields(self):
+        args = gemini_img.build_parser().parse_args([
+            "--prompt", "maple branch cluster",
+            "--filename", "maple.png",
+            "--resolution", "8K",
+            "--transparent",
+            "--thinking-level", "high",
+            "--task", "upscale",
+        ])
+        self.assertEqual(args.model, "gemini-nano-banana-3")
+        self.assertEqual(args.resolution, "8K")
+        self.assertTrue(args.transparent)
+        self.assertEqual(args.thinking_level, "high")
+        self.assertEqual(args.task, "upscale")
+
+        self.assertEqual(gemini_img.validate_resolution("8K"), "8K")
+        self.assertEqual(gemini_img.validate_resolution("1024X1024"), "1024x1024")
+        with self.assertRaises(gemini_img.ImageGeneratorError):
+            gemini_img.validate_resolution("3K")
+        self.assertEqual(gemini_img.detect_resolution_from_size(8192, 4096), "8K")
+
+        # Custom WxH omits aspect_ratio; Vertex-only fields require include_vertex_fields=True
+        self.assertEqual(
+            gemini_img.build_image_config_kwargs("1024x1024", "16:9", "transparent", "upscale"),
+            {"image_size": "1024x1024"},
+        )
+        self.assertEqual(
+            gemini_img.build_image_config_kwargs(
+                "4K", "1:1", "transparent", "upscale", include_vertex_fields=True
+            ),
+            {"image_size": "4K", "aspect_ratio": "1:1", "background": "TRANSPARENT", "task": "UPSCALE"},
+        )
+
+        # Transparent output rejects JPEG before API/SDK access
+        jpg_args = gemini_img.build_parser().parse_args([
+            "--prompt", "leaf sprite",
+            "--filename", "leaf.jpg",
+            "--transparent",
+        ])
+        with self.assertRaisesRegex(gemini_img.ImageGeneratorError, "PNG"):
+            gemini_img.run_generate(jpg_args)
 
     def test_probe_prints_contract_without_sdk_import(self):
         out = io.StringIO()

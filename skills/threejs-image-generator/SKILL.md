@@ -36,34 +36,60 @@ Keys defined only in a shell profile can be absent from the process env. If the 
 
 | Model (`--model`) | Best for | Resolutions (`--resolution`) |
 | --- | --- | --- |
-| `gemini-3-pro-image` *(default)* | Hero concepts, crisp UI/title typography, complex image-to-3D inputs, multi-turn edits | `1K`, `2K` *(default)*, `4K` |
-| `gemini-3.1-flash-image` | Fast production textures, skies, multi-reference asset consistency, wide banners/trim sheets (`1:4`, `4:1`, `1:8`, `8:1`) | `512px`, `1K`, `2K`, `4K` |
-| `gemini-3.1-flash-lite-image` | Rapid low-cost draft icons and concept exploration | `512px`, `1K`, `2K` |
+| `gemini-nano-banana-3` *(default — Nano Banana 3)* | Seamless photorealistic PBR textures, pixel-aligned normal/roughness/AO/height maps (`--thinking-level high`), native RGBA alpha cutouts (`--transparent`), hero concepts, skies, 8K upscale (`--task upscale`), crisp typography | `512px`, `1K`, `2K` *(default)*, `4K`, `8K`, or custom `WxH` |
+| `gemini-nano-banana-2.1` | Fast previous-gen Nano Banana alternative | `512px`, `1K`, `2K`, `4K` |
+| `gemini-3-pro-image` | Legacy Pro image generation/editing | `1K`, `2K`, `4K` |
+| `gemini-3.1-flash-image` | Fast low-cost batch variations and wide banners/trim sheets (`1:4`, `4:1`, `1:8`, `8:1`) | `512px`, `1K`, `2K`, `4K` |
+| `gemini-3.1-flash-lite-image` | Rapid draft icons and concept exploration | `512px`, `1K`, `2K` |
 
-Recommended `--aspect-ratio` by asset role: `1:1` for textures, decals, icons, and single-prop 3D inputs · `3:4` for full-body T-pose character sheets · `16:9` or `21:9` for skies, horizon plates, and menu backgrounds · `4:1` (with `gemini-3.1-flash-image`) for trim sheets and HUD banners.
+Recommended `--aspect-ratio` by asset role: `1:1` for textures, PBR maps, decals, icons, and single-prop 3D inputs · `3:4` for full-body T-pose character sheets · `16:9` or `21:9` for skies, horizon plates, and menu backgrounds · `4:1` for trim sheets and HUD banners (custom `WxH` pixel `--resolution` cannot be combined with `--aspect-ratio`).
 
 ## Commands
 
 Run from the game project so output lands in it:
 
 ```bash
+# Default uses gemini-nano-banana-3 (2K):
 uv run <this-skill-dir>/scripts/generate_image.py \
   --prompt "your image description" --filename assets/concepts/output.png \
   --aspect-ratio 1:1 --resolution 2K
 
+# Native transparent RGBA PNG cutout (foliage clusters, icons, decals, HUD badges):
 uv run <this-skill-dir>/scripts/generate_image.py \
-  --model gemini-3.1-flash-image --aspect-ratio 16:9 --resolution 2K \
-  --prompt "wide twilight cyberpunk skyline backdrop plate, readable horizon, no foreground subject" \
+  --transparent --aspect-ratio 1:1 --resolution 2K \
+  --prompt "lush Japanese autumn maple branch cluster with serrated crimson leaves on dark twigs, macro photography" \
+  --filename assets/textures/maple_cluster.png
+
+# Pixel-aligned PBR tangent-space normal map from an existing albedo texture:
+uv run <this-skill-dir>/scripts/generate_image.py \
+  --input-image assets/textures/stone_albedo.png \
+  --thinking-level high --resolution 2K \
+  --prompt "Convert this exact texture into a pixel-aligned OpenGL tangent-space RGB normal map (+X red right, +Y green up, +Z blue out, flat neutral #8080FF). Match every stone edge, crack, bevel, and grain pore strictly 1:1 with zero layout shift." \
+  --filename assets/textures/stone_normal.png
+
+# Pixel-aligned grayscale PBR roughness / ambient occlusion map:
+uv run <this-skill-dir>/scripts/generate_image.py \
+  --input-image assets/textures/stone_albedo.png \
+  --thinking-level high --resolution 2K \
+  --prompt "Convert this exact texture into a pixel-aligned linear grayscale PBR roughness map (dark = wet/glossy puddles, bright = rough dry stone and moss). Match every stone, puddle, and mortar seam strictly 1:1 with zero layout shift." \
+  --filename assets/textures/stone_roughness.png
+
+# Wide panoramic sky/horizon plate:
+uv run <this-skill-dir>/scripts/generate_image.py \
+  --aspect-ratio 21:9 --resolution 4K \
+  --prompt "wide moonlit mountain shrine valley backdrop plate, readable horizon, no foreground subject" \
   --filename assets/textures/sky-backdrop.png
 
-# Edit or enforce multi-reference consistency (repeat --input-image for multiple references):
+# Upscale an approved texture or splash plate (up to 4K/8K):
 uv run <this-skill-dir>/scripts/generate_image.py \
-  --input-image assets/concepts/ship.png \
-  --prompt "battle-worn red racing livery with clearer material zones" \
-  --filename assets/concepts/ship-red-livery.png --resolution 2K
+  --input-image assets/textures/hero.png --task upscale --resolution 4K \
+  --prompt "Preserve exact details while crispening fine micro-texture and grain." \
+  --filename assets/textures/hero_4k.png
 ```
 
-Resolution: `512px` (Flash) / `1K` for quick concepts, icons, and drafts · `2K` (default) for production references, image-to-3D, textures, backgrounds, UI panels · `4K` for hero splash art, high-detail texture references, and large sky plates.
+*Note: Native `image_config.background` / `image_config.task` fields are enabled on Vertex AI; on Gemini Developer API (`v1beta`), `generate_image.py` automatically retries with prompt-guided transparency if `v1beta` rejects those fields. For strict alpha cutouts on `v1beta`, pairing Nano Banana 3 with a uniform solid `#FFFFFF` or `#00FF00` studio key prompt yields razor-clean downstream alpha mattes.*
+
+Resolution: `512px` / `1K` for quick concepts, icons, and drafts · `2K` *(default)* for production references, image-to-3D, seamless PBR textures, PBR normal/roughness/AO maps, foliage cutouts, UI panels · `4K` / `8K` for hero splash art, master panoramas, and upscaled sky plates.
 
 ## Prompt patterns
 
@@ -73,8 +99,13 @@ Image-to-3D reference:
 Riggable character or creature:
 > Create a full-body [T-pose / A-pose / side-view creature] reference for 3D rigging: [details]. Symmetric stance, visible hands/feet/limbs, plain background, readable costume and anatomy layers, no weapon fused to hands.
 
-Texture or material:
-> Create a seamless game texture reference for [surface]. Orthographic top-down, PBR-friendly albedo, clear material variation, no perspective, no baked strong shadows, [style details].
+Texture or material (albedo + matched PBR maps):
+> Albedo: Create a seamless tileable game PBR albedo texture for [surface]. Orthographic flat top-down view, even diffuse overcast lighting, clear material variation, no perspective, no baked strong directional shadows, [style details].
+> Normal map (`--input-image albedo.png --thinking-level high`): Generate a pixel-aligned OpenGL tangent-space RGB normal map (+X red right, +Y green up, +Z blue out, flat neutral #8080FF) for this exact texture. Keep every feature strictly aligned 1:1 with zero warping or cropping.
+> Roughness / AO map (`--input-image albedo.png --thinking-level high`): Generate a pixel-aligned grayscale PBR [roughness|ambient occlusion] map for this exact texture ([dark = wet/glossy, bright = rough matte | dark = deep crevices, white = exposed surfaces]). Strictly 1:1 aligned.
+
+Transparent botanical / cutout sprite (`--transparent` PNG):
+> Create a photorealistic isolated studio cutout of [foliage cluster / prop / decal] on a native transparent background. Generous clear margin around all edges, crisp fine silhouettes, even diffuse lighting, no drop shadow, no cropping, no text.
 
 Logo, icon, or UI art:
 > Create a crisp game UI [logo/icon/badge/panel] for [faction/item/ability]. Transparent-friendly silhouette, high contrast at small size, [genre styling], no tiny unreadable text.
