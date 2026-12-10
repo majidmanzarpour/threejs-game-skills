@@ -1,11 +1,11 @@
 ---
 name: threejs-3d-generator
-description: "Generate, texture, rig, animate, decimate, convert, and download 3D assets for Three.js games via the Tripo OpenAPI v3. Use for text-to-3D, image-to-3D, game-ready GLB/FBX hero characters, creatures, vehicles, buildings, props, weapons, auto-rigging, animation retargeting, model retexturing, and smart low-poly decimation; not for procedural kits (threejs-aaa-graphics-builder) or real-time VFX (threejs-aaa-vfx-builder). Pair with threejs-image-generator for concepts first."
+description: "Generate, texture, rig, animate, decimate, convert, and download 3D assets for Three.js games via Atlas Cloud (text/image-to-3D) or the Tripo OpenAPI v3. Use for text-to-3D, image-to-3D, game-ready GLB/FBX hero characters, creatures, vehicles, buildings, props, weapons, auto-rigging, animation retargeting, model retexturing, and smart low-poly decimation; not for procedural kits (threejs-aaa-graphics-builder) or real-time VFX (threejs-aaa-vfx-builder). Pair with threejs-image-generator for concepts first."
 ---
 
 # Three.js 3D Generator
 
-Production 3D assets for browser games, prepared for Three.js. Provider: Tripo OpenAPI v3 (`https://openapi.tripo3d.ai/v3`).
+Production 3D assets for browser games, prepared for Three.js. Providers: Tripo OpenAPI v3 (`https://openapi.tripo3d.ai/v3`) and, optionally, Atlas Cloud for text/image-to-3D. Tripo additionally supports texturing, rigging, retargeting, decimation, and conversion.
 
 Resolve `<this-skill-dir>` from the actual loaded skill file. Resolve sibling skills beside it first, then use the runner's discovered paths. Do not mix installed versions or assume a particular home directory.
 
@@ -16,12 +16,14 @@ Resolve `<this-skill-dir>` from the actual loaded skill file. Resolve sibling sk
 | `references/api-notes.md` | Tripo v3 endpoint paths, H-series vs P-series model versions, polling, postprocess, decimation, conversion, rigging, animation, downloads |
 | `references/threejs-integration.md` | importing outputs into a browser game, GLB/FBX loading, root motion, animation wiring |
 | `references/image-generator-workflows.md` | pairing `threejs-image-generator` for concepts, textures, UI art, or image-to-3D inputs |
+| `references/atlas-api-notes.md` | Atlas model selection, generation, polling, resume, downloads |
 
 ## API key
 
 The script reads `--api-key` or `TRIPO_API_KEY` (optional `TRIPO_BASE_URL` for regional endpoints). Keys never go in skill files, game code, or reports.
 
 ```bash
+python3 <this-skill-dir>/scripts/atlas_3d_asset.py probe                # ATLASCLOUD_API_KEY=SET|MISSING
 python3 <this-skill-dir>/scripts/threejs_3d_asset.py probe             # TRIPO_API_KEY=SET|MISSING
 python3 <this-skill-dir>/scripts/threejs_3d_asset.py probe --validate  # checks GET /v3/account/balance
 ```
@@ -34,7 +36,35 @@ Download URLs expire quickly — download immediately after a task succeeds.
 
 ```bash
 python3 <this-skill-dir>/scripts/threejs_3d_asset.py --help
+python3 <this-skill-dir>/scripts/atlas_3d_asset.py --help
 ```
+
+### Atlas Cloud generation
+
+Use Atlas when the user selects it, when `ATLASCLOUD_API_KEY=SET` and `TRIPO_API_KEY=MISSING`, or when its live catalog has a better text/image-to-3D model for the task. Atlas is opt-in; do not replace a working Tripo workflow without a reason recorded in the external asset sourcing ledger.
+
+```bash
+python3 <this-skill-dir>/scripts/atlas_3d_asset.py models
+
+python3 <this-skill-dir>/scripts/atlas_3d_asset.py text \
+  --prompt "game-ready sci-fi hover bike, readable silhouette, PBR materials" \
+  --pbr --format GLB --wait --download --out-dir assets/models/hover-bike
+
+python3 <this-skill-dir>/scripts/atlas_3d_asset.py image \
+  --image assets/concepts/hover-bike.png \
+  --pbr --format GLB --wait --download --out-dir assets/models/hover-bike
+```
+
+The Atlas client reads the live model catalog and selected model schema before submitting. It performs one billable generation POST, writes `job.json`, and only retries GET polling. Resume an interrupted job instead of submitting again:
+
+```bash
+python3 <this-skill-dir>/scripts/atlas_3d_asset.py resume \
+  --job assets/models/hover-bike/job.json --wait --download
+```
+
+Load `references/atlas-api-notes.md` for the full provider contract. Use Tripo for rigging, animation, texture, conversion, and other Tripo-specific post-processing.
+
+### Tripo commands
 
 Text to 3D — `v3.5-20261108` *(default — H3.5 flagship, triangles-only, up to 2M standard / 5M detailed faces)*, `P2-20260801` *(P2.0 native-quad game assets)*, or `v3.1-20260211` *(H3.1, when HD quad topology is needed)*:
 
